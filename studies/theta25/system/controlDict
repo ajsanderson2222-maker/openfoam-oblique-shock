@@ -1,0 +1,47 @@
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    object      controlDict;
+}
+solver          shockFluid;
+startFrom       startTime;
+startTime       0;
+stopAt          endTime;
+endTime         8;
+deltaT          0.0005;
+writeControl    adjustableRunTime;
+writeInterval   1;
+purgeWrite      0;
+writeFormat     ascii;
+writePrecision  6;
+writeCompression off;
+timeFormat      general;
+timePrecision   6;
+runTimeModifiable true;
+adjustTimeStep  yes;
+maxCo           0.05;
+maxDeltaT       1;
+functions
+{
+    pressureLines
+    {
+        type            sets;
+        libs            ("libsampling.so");
+        writeControl    writeTime;
+        interpolationScheme cellPoint;
+        setFormat       raw;
+        fields          (p);
+        sets
+        (
+            x025 { type lineUniform; axis y; start (0.25 0 0.05); end (0.25 1 0.05); nPoints 500; }
+            x040 { type lineUniform; axis y; start (0.40 0 0.05); end (0.40 1 0.05); nPoints 500; }
+            x050 { type lineUniform; axis y; start (0.50 0 0.05); end (0.50 1 0.05); nPoints 500; }
+            x075 { type lineUniform; axis y; start (0.75 0 0.05); end (0.75 1 0.05); nPoints 500; }
+            x100 { type lineUniform; axis y; start (1.00 0 0.05); end (1.00 1 0.05); nPoints 500; }
+            x125 { type lineUniform; axis y; start (1.25 0 0.05); end (1.25 1 0.05); nPoints 500; }
+            x150 { type lineUniform; axis y; start (1.50 0 0.05); end (1.50 1 0.05); nPoints 500; }
+        );
+    }
+}
+// ************************************************************************* //

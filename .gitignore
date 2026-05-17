@@ -1,0 +1,17 @@
+# OpenFOAM time directories
+[1-9]*/
+[1-9][0-9]*/
+studies/*/[1-9]*/
+studies/*/[1-9][0-9]*/
+
+# Generated output
+VTK/
+postProcessing/
+studies/*/postProcessing/
+studies/*/VTK/
+
+# Logs and mesh
+log.*
+studies/*/log.*
+constant/polyMesh/
+studies/*/constant/polyMesh/
