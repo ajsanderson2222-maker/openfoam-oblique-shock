@@ -104,11 +104,51 @@ top-left corner, imposed via Dirichlet boundary conditions on the top wall.
 | Theoretical shock angle β | 28.1° |
 | Run time | t = 10 s (transient to steady state) |
 
-**Boundary conditions:**
-- **Inlet (left):** fixed freestream U = (2.9, 0, 0), p = 1, T = 1
-- **Top wall:** fixed post-shock values from Rankine-Hugoniot for each θ
-- **Bottom:** symmetry plane — the incident shock reflects here
-- **Outlet (right):** zero-gradient for all fields
+### How the shock is generated — boundary conditions
+
+There is **no physical wedge geometry** in this mesh. The domain is a plain
+rectangle. The shock is created entirely through the boundary conditions: the
+inlet and top wall prescribe two different thermodynamic states, and the only
+physically consistent wave that can connect them inside the domain is an oblique
+shock at the angle given by θ-β-M theory.
+
+```
+       inlet          top wall (post-shock state)
+         │  U=(2.9,0,0)    U=(2.65,−0.47,0)
+         │  p=1, T=1       p=2.01, T=1.23
+         ▼                 ▼
+    ┌────┬──────────────────────────────┐  ← top wall (fixedValue)
+    │    ╲                              │
+    │     ╲  shock forms here           │
+    │      ╲  (only stable wave that    │
+    │       ╲  connects the two states) │
+    │        ╲                          │
+    └──────────╲────────────────────────┘  ← bottom (symmetryPlane)
+    inlet       ╲ reflection
+    (fixedValue)  outlet (zeroGradient)
+```
+
+The **top-left corner** is where the freestream (inlet) and post-shock (top wall)
+states meet. The solver propagates this discontinuity as a wave into the uniform
+initial field. Because `shockFluid` solves the compressible Euler equations, the
+only stable solution is an oblique shock at the angle predicted by the θ-β-M
+relation — the shock "settles" to that angle as the transient dies out.
+
+The post-shock boundary values are **not guessed** — they are computed exactly
+from the Rankine-Hugoniot relations for each wedge angle θ before running:
+
+| Boundary | U | p | T |
+|---|---|---|---|
+| Inlet | (2.9, 0, 0) | 1 | 1 |
+| Top wall (θ = 10°) | (2.650, −0.467, 0) | zeroGradient | 1.234 |
+| Bottom | symmetryPlane | symmetryPlane | symmetryPlane |
+| Outlet | zeroGradient | zeroGradient | zeroGradient |
+
+This means the setup **requires knowing the answer** (β from theory) before the
+simulation can be configured. It is a consistency check — verifying that
+`shockFluid` propagates the shock at the correct angle — rather than a predictive
+simulation. A fully predictive approach would use an actual wedge wall with an
+inviscid slip condition and let the solver determine β from the geometry alone.
 
 The van Leer reconstruction gives second-order spatial accuracy in smooth regions
 while remaining monotone across discontinuities, suppressing spurious oscillations
