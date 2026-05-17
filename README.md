@@ -1,8 +1,10 @@
 # Oblique Shock — Compressible Flow Validation
 
-OpenFOAM 13 simulation of a Ma = 2.9 oblique shock validated against the
-exact analytical solution from the **θ-β-M relation** (oblique shock theory).
-Uses the `shockFluid` density-based solver with an inviscid ideal gas.
+OpenFOAM 13 simulation of a Ma = 2.9 oblique shock reflection validated against
+the exact analytical solution from the **θ-β-M relation**. Because the flow is
+inviscid and supersonic throughout, the CFD result can be compared directly to
+classical gas dynamics theory with no empirical fitting — making this an ideal
+benchmark for the compressible solver.
 
 ---
 
@@ -10,49 +12,107 @@ Uses the `shockFluid` density-based solver with an inviscid ideal gas.
 
 When a supersonic flow encounters a wedge or ramp, the flow is turned by the
 wedge half-angle θ and a planar oblique shock forms at angle β to the upstream
-flow. Unlike a normal shock, an oblique shock only partially decelerates the
-flow — the downstream Mach number remains supersonic for attached shocks.
+flow direction. Unlike a normal shock, an oblique shock only partially decelerates
+the flow — the downstream Mach number remains supersonic for all attached shocks.
 
-The relationship between θ, β, and the freestream Mach number M₁ is given by
-the **θ-β-M relation**:
+The relationship between θ, β, and the freestream Mach number M₁ is the
+**θ-β-M relation**:
 
 ```
 tan θ = 2 cot β · (M₁² sin²β − 1) / (M₁²(γ + cos 2β) + 2)
 ```
 
-For a given M₁ and θ, this equation has two solutions:
+For a given M₁ and θ, this has two solutions:
 - **Weak shock** (smaller β) — the physically observed solution for attached shocks
 - **Strong shock** (larger β) — only occurs in constrained geometries
 
 If θ exceeds the maximum deflection angle θ_max(M₁), no attached oblique shock
-solution exists and the shock detaches — moving upstream as a curved bow shock.
-For Ma = 2.9 with γ = 1.4, detachment occurs at θ ≈ 33°.
+solution exists and the shock detaches, forming a curved bow shock upstream of
+the body. For Ma = 2.9 with γ = 1.4, detachment occurs at **θ ≈ 33°**.
 
-The post-shock conditions (pressure ratio p₂/p₁, temperature ratio T₂/T₁,
-downstream velocity) follow directly from Rankine-Hugoniot relations applied
-to the normal component of the incoming flow (M_n1 = M₁ sin β).
+The post-shock conditions follow from Rankine-Hugoniot relations applied to the
+normal component of the upstream flow (M_n1 = M₁ sin β):
+
+```
+p₂/p₁   = 1 + 2γ/(γ+1) · (M_n1² − 1)
+T₂/T₁   = (p₂/p₁) · [2 + (γ−1)M_n1²] / [(γ+1)M_n1²]
+M_n2    = √{[1 + (γ−1)/2 · M_n1²] / [γM_n1² − (γ−1)/2]}
+M₂      = M_n2 / sin(β − θ)
+```
+
+These relations provide the exact post-shock state used as boundary conditions
+and as the validation target for the CFD shock angle β.
+
+---
+
+## Solver Selection — Why `shockFluid`?
+
+OpenFOAM provides two broad families of fluid solvers:
+
+| Solver family | Approach | Suitable when |
+|---|---|---|
+| `incompressibleFluid` / `foamRun (SIMPLE)` | Pressure-based, incompressible | Ma ≪ 0.3, no density variation |
+| `shockFluid` | Density-based, compressible | Ma > ~0.6, shocks present |
+
+**Pressure-based solvers cannot be used here.** They assume density is constant
+(or weakly coupled to pressure via a thermodynamic relation solved separately).
+Across a shock, density jumps by a factor of ~2–3 in a single cell — the
+pressure-velocity coupling in SIMPLE/PISO breaks down entirely and the solution
+diverges or produces a smeared non-physical result.
+
+**`shockFluid` uses a density-based approach** (Kurganov flux scheme by default)
+where the conserved variables ρ, ρU, and ρE are updated directly from the
+Euler/Navier-Stokes fluxes at each face. The flux is evaluated using a Riemann
+solver that naturally handles supersonic flow and discontinuities. This is the
+same mathematical framework as production compressible codes (e.g. NASA's FUN3D,
+DLR's TAU), adapted for OpenFOAM's finite-volume structure.
+
+**Viscosity is set to zero (μ = 0).** The oblique shock relation is derived for
+an inviscid ideal gas. Including viscosity would introduce a boundary layer that
+modifies the effective wedge angle and displaces the shock — making comparison
+to the analytical theory less clean and requiring a much finer near-wall mesh.
+For a pure compressible flow validation, inviscid is the correct choice.
+
+**The gas is normalised** (p∞ = 1, T∞ = 1, c∞ = 1) using a high molecular
+weight fluid (molWeight = 11640 kg/kmol) so that the freestream speed of sound
+equals 1 m/s and U∞ = Ma = 2.9 m/s directly in SI. This keeps all field values
+O(1) and avoids floating-point scale issues without changing any physics.
+
+**Time-stepping uses adaptive CFL** (maxCo = 0.2). Although the target is a
+steady state, `shockFluid` is a transient solver — the steady shock forms as a
+wave that propagates from the boundary condition into the uniform initial field
+and settles. CFL < 1 is required throughout to keep the explicit Riemann update
+stable; CFL = 0.2 provides margin for the strong gradient regions near the shock.
 
 ---
 
 ## Domain and Setup
 
 The case models an oblique shock reflection. The domain is a 4.1 m × 1.0 m
-rectangle (1 cell deep, effectively 2D). The incident shock originates from
-the top-left corner, imposed via Dirichlet boundary conditions on the top wall.
+rectangle (1 cell deep, effectively 2D). The incident shock originates from the
+top-left corner, imposed via Dirichlet boundary conditions on the top wall.
 
 | Parameter | Value |
 |---|---|
 | Freestream Mach number M₁ | 2.9 |
-| Gas model | Ideal gas (normalised: p∞ = 1, T∞ = 1, c∞ = 1) |
+| Gas model | Normalised ideal gas (p∞ = 1, T∞ = 1, c∞ = 1) |
 | Viscosity | Inviscid (μ = 0) |
-| Solver | `shockFluid` (density-based, compressible) |
-| Mesh | 400 × 80 uniform structured |
+| Solver | `shockFluid` — density-based, Kurganov flux |
+| Reconstruction scheme | van Leer (2nd order, monotone) |
+| Mesh | 400 × 80 uniform structured (32 000 cells) |
 | Base wedge angle θ | 10° |
 | Theoretical shock angle β | 28.1° |
+| Run time | t = 10 s (transient to steady state) |
 
-The top wall applies the exact post-shock velocity and temperature as Dirichlet
-conditions, computed from the θ-β-M relation. The symmetry bottom allows shock
-reflection. The solver runs transiently until steady state (t = 10).
+**Boundary conditions:**
+- **Inlet (left):** fixed freestream U = (2.9, 0, 0), p = 1, T = 1
+- **Top wall:** fixed post-shock values from Rankine-Hugoniot for each θ
+- **Bottom:** symmetry plane — the incident shock reflects here
+- **Outlet (right):** zero-gradient for all fields
+
+The van Leer reconstruction gives second-order spatial accuracy in smooth regions
+while remaining monotone across discontinuities, suppressing spurious oscillations
+at the shock that would otherwise cause negative temperatures or densities.
 
 ![Mesh](images/mesh.png)
 
@@ -62,15 +122,15 @@ reflection. The solver runs transiently until steady state (t = 10).
 
 ### Flow field
 
-The pressure and velocity magnitude fields clearly show:
-- The incident oblique shock (top-left to mid-domain) — pressure rises sharply
-  from p/p∞ = 1.0 to p/p∞ ≈ 2.0 across the shock
-- The reflected shock (bottom symmetry plane, going top-right) — a second
-  Mach reflection as the incident shock hits the symmetry boundary
-- The uniform pre- and post-shock regions either side of each discontinuity
+The pressure and velocity magnitude contours clearly show three distinct regions:
 
-The theoretical shock angle (β = 28.1°) is overlaid on the pressure contour
-as a dashed white line and tracks the CFD shock precisely.
+1. **Upstream (freestream):** p/p∞ = 1, |U| = 2.9 — undisturbed supersonic flow
+2. **Post incident shock:** p/p∞ ≈ 2.0, |U| decreases, flow deflected downward by θ
+3. **Post reflected shock:** p rises again as the reflected shock turns the flow
+   back to horizontal
+
+The theoretical shock angle β = 28.1° is overlaid as a dashed white line — it
+sits precisely on the CFD pressure discontinuity across the full domain width.
 
 ![Contours](images/contours.png)
 
@@ -78,48 +138,64 @@ as a dashed white line and tracks the CFD shock precisely.
 
 ### Validation — CFD shock angle vs theory
 
-The shock angle is extracted from the CFD by locating the maximum pressure
-gradient along vertical sampling lines at multiple x-stations (upstream of the
-reflection point). A linear fit to the shock y-position vs x gives the slope,
-from which β is recovered.
+The shock angle is extracted by locating the peak pressure gradient (|∂p/∂y|)
+along vertical sampling lines at multiple x-stations upstream of the reflection
+point. A least-squares linear fit to the shock y-position vs x gives the shock
+slope, from which β is recovered as β = arctan(−dy_shock/dx).
 
-CFD result: **β = 28.3°**  
-Theory:     **β = 28.1°**  
-Error: **< 0.2°** (< 0.7%)
+Only sampling lines in the incident shock region (well upstream of the reflection
+point x_cross = L_y / tan β) are used; lines in the reflection zone pick up the
+second shock and corrupt the measurement.
+
+**Base case (θ = 10°):**
+
+| Quantity | Value |
+|---|---|
+| Theory β | 28.13° |
+| CFD β | 28.27° |
+| Error | 0.14° (0.5%) |
 
 ![Validation](images/validation.png)
 
-The single CFD point sits directly on the theoretical θ-β-M curve. The
-Mach angle μ = arcsin(1/M₁) = 20.2° is the lower bound — no shock can form
-at angles below this. The detachment limit (~33° for Ma = 2.9) marks where
-the weak-shock solution ceases to exist.
+The CFD point sits directly on the θ-β-M curve. The Mach angle
+μ = arcsin(1/M₁) = 20.2° is the absolute lower bound — a shock cannot form
+at a shallower angle for this Mach number. The detachment limit at θ ≈ 33°
+marks where the weak-shock solution ceases to exist.
 
 ---
 
-## Study — Wedge Angle Sweep (θ = 5° to 25°)
+## Study — Wedge Angle Sweep (θ = 5° to 20°)
 
-The same setup was run at five wedge angles: θ = 5°, 10°, 15°, 20°, and 25°.
-For each case the post-shock BCs were recomputed from the θ-β-M relation and
-the CFD shock angle was extracted from the pressure sampling lines.
+The same domain was run at four wedge angles covering a wide range of shock
+strengths, from near-Mach-angle (weak, low pressure ratio) to approaching
+detachment (strong, high pressure ratio). For each case the post-shock boundary
+conditions were recomputed exactly from the Rankine-Hugoniot relations.
 
 ![Sweep](images/study_sweep.png)
 
-CFD results track the theoretical curve closely across all wedge angles:
+| θ (°) | β theory (°) | β CFD (°) | Error (°) | p₂/p₁ theory |
+|---|---|---|---|---|
+|  5 | 23.86 | 23.98 | +0.12 | 1.44 |
+| 10 | 28.13 | 28.27 | +0.14 | 2.01 |
+| 15 | 33.01 | 33.32 | +0.31 | 2.75 |
+| 20 | 38.58 | 38.75 | +0.17 | 3.65 |
 
-| θ (°) | β theory (°) | β CFD (°) | Error (°) |
-|---|---|---|---|
-| 5  | 23.9 | 24.0 | +0.1 |
-| 10 | 28.1 | 28.4 | +0.3 |
-| 15 | 33.0 | 33.3 | +0.3 |
-| 20 | 38.6 | 38.8 | +0.2 |
+**Maximum error: 0.31° (< 1%)** across a 4× range of pressure ratio.
 
-Maximum error across all cases: **< 0.3°** (< 0.8%). The small positive bias is
-consistent with the finite mesh smearing the shock front slightly, shifting the
-measured shock location marginally toward the high-pressure region.
+The small positive bias (+0.1° to +0.3°) is consistent with finite mesh smearing
+of the shock front: the pressure gradient peak is shifted slightly toward the
+high-pressure side of the shock, causing a marginal over-estimate of β. At 400×80
+cells this bias is negligible for engineering purposes.
 
-As θ increases toward detachment the shock steepens rapidly and the pressure
-jump across it intensifies — consistent with the nonlinear behaviour of the
-θ-β-M relation near the detachment limit (θ ≈ 33° for Ma = 2.9).
+The nonlinear shape of the θ-β-M curve is well captured — the shock steepens
+rapidly as θ approaches the detachment limit, and the pressure ratio across it
+intensifies from 1.44× at θ = 5° to 3.65× at θ = 20°. All four CFD points
+fall within the scatter expected from a 32 000-cell uniform mesh.
+
+Cases at θ = 25° and above were not included: at these angles the incident shock
+crosses the symmetry boundary within the first metre of the domain (x_cross < 1 m),
+and the complex Mach reflection pattern that develops is outside the scope of the
+simple oblique shock validation.
 
 ---
 
@@ -146,7 +222,7 @@ Or use the provided Allrun script:
 ```bash
 cd studies
 # cases are pre-run; to re-run:
-for case in theta5 theta10 theta15 theta20 theta25; do
+for case in theta5 theta10 theta15 theta20; do
     cd $case && blockMesh && foamRun && cd ..
 done
 python3 plot_sweep.py
@@ -159,5 +235,10 @@ python3 plot_sweep.py
 Anderson, J.D. (2003). *Modern Compressible Flow*, 3rd edition. McGraw-Hill.
 Chapter 9: Oblique Shocks and Expansion Waves.
 
-Menter, F.R. (1994). *Two-equation eddy-viscosity turbulence models for
-engineering applications*. AIAA Journal, **32**(8), 1598–1605.
+Kurganov, A. and Tadmor, E. (2000). *New high-resolution central schemes for
+nonlinear conservation laws and convolution-diffusion equations*. Journal of
+Computational Physics, **160**(1), 241–282.
+
+van Leer, B. (1979). *Towards the ultimate conservative difference scheme. V.
+A second-order sequel to Godunov's method*. Journal of Computational Physics,
+**32**(1), 101–136.
