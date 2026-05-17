@@ -54,6 +54,8 @@ The top wall applies the exact post-shock velocity and temperature as Dirichlet
 conditions, computed from the θ-β-M relation. The symmetry bottom allows shock
 reflection. The solver runs transiently until steady state (t = 10).
 
+![Mesh](images/mesh.png)
+
 ---
 
 ## Results
